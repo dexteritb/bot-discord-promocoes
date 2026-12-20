@@ -1,0 +1,133 @@
+"""
+Integração com o Mercado Livre: busca produtos via API pública oficial e
+"carimba" seu link de afiliado por cima, sem precisar gerar link manualmente
+pra cada produto.
+
+Como conseguir as credenciais (passo a passo também no README):
+
+1) App ID / Client Secret:
+   - Acesse https://developers.mercadolivre.com.br e crie uma aplicação
+   - Anote o App ID (client_id) e o Client Secret
+
+2) Refresh token (feito 1x só):
+   - Monte a URL: https://auth.mercadolivre.com.br/authorization?response_type=code&client_id=SEU_APP_ID&redirect_uri=SUA_REDIRECT_URI
+   - Abra logado com a conta do Mercado Livre, autorize, e pegue o parâmetro
+     "code" da URL de retorno
+   - Troque esse code por um access_token + refresh_token (ver função
+     `trocar_code_por_tokens` abaixo, rode uma vez só)
+   - Guarde o refresh_token no .env -- ele não expira (a menos que você
+     revogue o acesso), e o código usa ele pra pegar um access_token novo
+     a cada execução (o access_token expira em 6h)
+
+3) matt_word / matt_tool (sua tag de afiliado):
+   - Gere manualmente UM link de afiliado pra qualquer produto no painel
+     https://afiliados.mercadolivre.com.br
+   - Copie os valores de matt_word e matt_tool que aparecem na URL gerada
+   - Cole no .env -- esses valores são fixos pra sua conta e reutilizáveis
+     em qualquer link de produto
+"""
+
+import os
+import time
+import requests
+
+APP_ID = os.environ.get("ML_APP_ID")
+CLIENT_SECRET = os.environ.get("ML_CLIENT_SECRET")
+REFRESH_TOKEN = os.environ.get("ML_REFRESH_TOKEN")
+MATT_WORD = os.environ.get("ML_MATT_WORD")
+MATT_TOOL = os.environ.get("ML_MATT_TOOL")
+
+_access_token_cache = {"token": None, "expira_em": 0}
+
+
+def trocar_code_por_tokens(code: str, redirect_uri: str) -> dict:
+    """Rode isso MANUALMENTE uma vez só (ex: num console python), logo depois
+    de pegar o `code` da URL de autorização. Guarde o refresh_token retornado
+    no seu .env -- depois disso nunca mais precisa chamar essa função."""
+    resp = requests.post(
+        "https://api.mercadolibre.com/oauth/token",
+        headers={"accept": "application/json", "content-type": "application/x-www-form-urlencoded"},
+        data={
+            "grant_type": "authorization_code",
+            "client_id": APP_ID,
+            "client_secret": CLIENT_SECRET,
+            "code": code,
+            "redirect_uri": redirect_uri,
+        },
+        timeout=10,
+    )
+    resp.raise_for_status()
+    return resp.json()  # contém access_token e refresh_token
+
+
+def _obter_access_token() -> str:
+    agora = time.time()
+    if _access_token_cache["token"] and agora < _access_token_cache["expira_em"]:
+        return _access_token_cache["token"]
+
+    resp = requests.post(
+        "https://api.mercadolibre.com/oauth/token",
+        headers={"accept": "application/json", "content-type": "application/x-www-form-urlencoded"},
+        data={
+            "grant_type": "refresh_token",
+            "client_id": APP_ID,
+            "client_secret": CLIENT_SECRET,
+            "refresh_token": REFRESH_TOKEN,
+        },
+        timeout=10,
+    )
+    resp.raise_for_status()
+    dados = resp.json()
+
+    _access_token_cache["token"] = dados["access_token"]
+    _access_token_cache["expira_em"] = agora + dados.get("expires_in", 21600) - 60
+    return dados["access_token"]
+
+
+def _com_link_afiliado(permalink: str) -> str:
+    separador = "&" if "?" in permalink else "?"
+    return f"{permalink}{separador}matt_word={MATT_WORD}&matt_tool={MATT_TOOL}"
+
+
+def buscar_promocoes(categoria: str | None = None, preco_max: float | None = None) -> list[dict]:
+    """
+    Busca produtos no Mercado Livre e devolve só os que estão com desconto
+    real (original_price > price). `categoria` aqui é tratado como termo de
+    busca livre (ex: "tenis", "fone de ouvido") -- o Mercado Livre não usa as
+    mesmas categorias fixas que inventamos no exemplo com JSON.
+    """
+    token = _obter_access_token()
+    termo = categoria or "ofertas"
+
+    resp = requests.get(
+        "https://api.mercadolibre.com/sites/MLB/search",
+        headers={"Authorization": f"Bearer {token}"},
+        params={"q": termo, "limit": 20},
+        timeout=10,
+    )
+    resp.raise_for_status()
+    resultados = resp.json().get("results", [])
+
+    promocoes = []
+    for item in resultados:
+        preco = item.get("price")
+        preco_original = item.get("original_price")
+
+        tem_desconto = preco_original is not None and preco_original > preco
+        if not tem_desconto:
+            continue
+        if preco_max is not None and preco > preco_max:
+            continue
+
+        desconto_pct = round((1 - preco / preco_original) * 100)
+
+        promocoes.append(
+            {
+                "nome": item["title"],
+                "preco": f"R$ {preco:.2f}".replace(".", ","),
+                "desconto": f"{desconto_pct}%",
+                "link": _com_link_afiliado(item["permalink"]),
+            }
+        )
+
+    return promocoes

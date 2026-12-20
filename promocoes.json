@@ -1,0 +1,30 @@
+[
+  {
+    "nome": "Tênis Nike Revolution 6",
+    "categoria": "tenis",
+    "preco": 189.90,
+    "desconto": "20%",
+    "link_afiliado": "https://loja.com/aff?id=COPAS123&p=456"
+  },
+  {
+    "nome": "Camiseta Dry-Fit",
+    "categoria": "roupa_esportiva",
+    "preco": 49.90,
+    "desconto": "15%",
+    "link_afiliado": "https://loja.com/aff?id=COPAS123&p=789"
+  },
+  {
+    "nome": "Bermuda Esportiva",
+    "categoria": "roupa_esportiva",
+    "preco": 69.90,
+    "desconto": "10%",
+    "link_afiliado": "https://loja.com/aff?id=COPAS123&p=790"
+  },
+  {
+    "nome": "Fone de Ouvido Bluetooth JBL",
+    "categoria": "eletronicos",
+    "preco": 129.90,
+    "desconto": "25%",
+    "link_afiliado": "https://loja.com/aff?id=COPAS123&p=801"
+  }
+]
