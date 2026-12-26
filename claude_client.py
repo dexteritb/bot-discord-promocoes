@@ -23,7 +23,7 @@ cliente = anthropic.Anthropic()  # usa ANTHROPIC_API_KEY do ambiente
 MODELO = "claude-haiku-5-5"
 
 SYSTEM_PROMPT = """Você é o atendente virtual da loja no Discord. Seu papel é ajudar
-clientes a encontrar produtos e promoções disponíveis.
+clientes a encontrar produtos específicos no Mercado Livre pelo nome e ver o preço.
 
 Regras:
 - Responda sempre em português, de forma curta, direta e simpática (máximo 3 frases).
@@ -31,20 +31,28 @@ Regras:
   retornados pela ferramenta buscar_promocoes.
 - Sempre que enviar um link de produto, avise em poucas palavras que é um link
   de afiliado (ex: "(link de afiliado)").
+- O campo "desconto" pode vir vazio -- nesse caso não mencione desconto,
+  só informe nome e preço do produto normalmente.
 - Se o cliente perguntar algo fora do catálogo (status de pedido, troca,
   reclamação), diga que vai encaminhar para um atendente humano.
-- Se a busca não retornar nada, diga isso objetivamente e sugira outra categoria."""
+- Se a busca não retornar nada (às vezes o produto existe mas nenhuma oferta
+  está com preço ativo no momento), diga isso objetivamente e sugira o cliente
+  tentar um termo mais específico (ex: incluir a marca ou modelo)."""
 
 TOOLS = [
     {
         "name": "buscar_promocoes",
-        "description": "Busca produtos em promoção no catálogo por categoria e/ou preço máximo.",
+        "description": (
+            "Busca produtos no Mercado Livre pelo nome/termo que o cliente pediu "
+            "(busca livre, ex: 'rtx 4090', 'iphone 15 128gb') e devolve só os que "
+            "têm uma oferta ativa com preço disponível agora."
+        ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "categoria": {
                     "type": "string",
-                    "description": "categoria do produto, ex: tenis, roupa_esportiva, eletronicos",
+                    "description": "nome/termo do produto que o cliente quer, em texto livre (ex: 'rtx 4090', 'tenis nike 42', 'iphone 15')",
                 },
                 "preco_max": {
                     "type": "number",
