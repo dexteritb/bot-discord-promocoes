@@ -11,9 +11,9 @@ import os
 import discord
 from dotenv import load_dotenv
 
-from claude_client import responder
-
 load_dotenv()
+
+from claude_client import responder
 
 DISCORD_TOKEN = os.environ["DISCORD_TOKEN"]
 CANAL_PROMOCOES_ID = int(os.environ.get("CANAL_PROMOCOES_ID", "0"))
