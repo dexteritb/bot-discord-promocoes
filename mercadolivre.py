@@ -106,20 +106,55 @@ def _com_link_afiliado(permalink: str) -> str:
     return f"{permalink}{separador}matt_word={MATT_WORD}&matt_tool={MATT_TOOL}"
 
 
+def _prever_categoria(termo: str) -> str | None:
+    """
+    O endpoint /sites/MLB/search não aceita mais busca livre por texto (q=)
+    -- só filtros como category, seller_id, nickname. Pra ainda assim deixar
+    o cliente procurar por nome de produto, usamos o "previsor de categoria"
+    (feito originalmente pra vendedores classificarem anúncios): ele aceita
+    texto livre e devolve qual categoria aquele texto pertence. Depois
+    buscamos os itens reais dentro dessa categoria (isso sim é permitido).
+    """
+    token = _obter_access_token()
+    resp = requests.get(
+        "https://api.mercadolibre.com/sites/MLB/domain_discovery/search",
+        headers={"Authorization": f"Bearer {token}"},
+        params={"q": termo, "limit": 1},
+        timeout=10,
+    )
+    if not resp.ok:
+        print(f"[mercadolivre] erro {resp.status_code} no previsor de categoria: {resp.text}")
+        return None
+    dados = resp.json()
+    if not dados:
+        return None
+    return dados[0].get("category_id")
+
+
 def buscar_promocoes(categoria: str | None = None, preco_max: float | None = None) -> list[dict]:
     """
     Busca produtos no Mercado Livre e devolve só os que estão com desconto
-    real (original_price > price). `categoria` aqui é tratado como termo de
-    busca livre (ex: "tenis", "fone de ouvido") -- o Mercado Livre não usa as
-    mesmas categorias fixas que inventamos no exemplo com JSON.
+    real (original_price > price). `categoria` aqui é o termo que o cliente
+    usou (ex: "RTX 4090", "tenis", "fone de ouvido") -- primeiro descobrimos
+    a categoria certa pra esse termo, depois buscamos itens reais dentro dela
+    e filtramos pelos que têm palavras do termo no título.
     """
-    token = _obter_access_token()
     termo = categoria or "ofertas"
+    token = _obter_access_token()
+
+    category_id = _prever_categoria(termo)
+
+    params = {"limit": 50}
+    if category_id:
+        params["category"] = category_id
+    else:
+        # não conseguiu prever categoria -- cai pro catálogo geral de ofertas
+        params["category"] = "MLB1000"  # Eletrônicos, Áudio e Vídeo (categoria ampla)
 
     resp = requests.get(
         "https://api.mercadolibre.com/sites/MLB/search",
         headers={"Authorization": f"Bearer {token}"},
-        params={"q": termo, "limit": 20},
+        params=params,
         timeout=10,
     )
     if not resp.ok:
@@ -127,8 +162,22 @@ def buscar_promocoes(categoria: str | None = None, preco_max: float | None = Non
     resp.raise_for_status()
     resultados = resp.json().get("results", [])
 
+    # filtra pelos itens cujo título bate com as palavras do termo buscado
+    # (a categoria já veio bem específica do previsor, mas isso refina mais
+    # ainda e evita mostrar produtos de outro modelo/marca da mesma categoria)
+    palavras = [p.lower() for p in termo.split() if len(p) > 2]
+
+    def bate_com_termo(titulo: str) -> bool:
+        if not palavras:
+            return True
+        titulo_lower = titulo.lower()
+        return any(palavra in titulo_lower for palavra in palavras)
+
     promocoes = []
     for item in resultados:
+        if not bate_com_termo(item.get("title", "")):
+            continue
+
         preco = item.get("price")
         preco_original = item.get("original_price")
 
