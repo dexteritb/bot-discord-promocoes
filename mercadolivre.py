@@ -152,19 +152,35 @@ def buscar_promocoes(categoria: str | None = None, preco_max: float | None = Non
             timeout=10,
         )
         if not detalhe_resp.ok:
+            print(f"[mercadolivre] erro {detalhe_resp.status_code} no detalhe do produto {product_id}: {detalhe_resp.text}")
             continue
         detalhe = detalhe_resp.json()
 
         vencedor = detalhe.get("buy_box_winner")
-        permalink = detalhe.get("permalink")
-        if not vencedor or not permalink:
+        if not vencedor:
             # produto existe no catálogo mas ninguém está vendendo ele
             # ativamente agora (sem oferta/preço pra mostrar) -- pula
             continue
 
         preco = vencedor.get("price")
-        if preco is None:
+        item_id = vencedor.get("item_id")
+        if preco is None or not item_id:
             continue
+
+        # o permalink do PRODUTO de catálogo quase sempre vem vazio -- o link
+        # de verdade é o do ANÚNCIO vencedor (item_id), que buscamos à parte
+        item_resp = requests.get(
+            f"https://api.mercadolibre.com/items/{item_id}",
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=10,
+        )
+        if not item_resp.ok:
+            print(f"[mercadolivre] erro {item_resp.status_code} no item vencedor {item_id}: {item_resp.text}")
+            continue
+        permalink = item_resp.json().get("permalink")
+        if not permalink:
+            continue
+
         if preco_max is not None and preco > preco_max:
             continue
 
