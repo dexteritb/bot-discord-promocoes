@@ -129,10 +129,24 @@ def buscar_promocoes(categoria: str | None = None, preco_max: float | None = Non
 
     token = _obter_access_token()
 
+    # Previsor de domínio: descobre qual é o domínio "de verdade" do termo
+    # buscado (ex: "iphone 15" -> MLB-CELLPHONES). Sem isso, o /products/search
+    # devolve muito ruído -- capinha, película e acessório que só MENCIONAM
+    # o produto na descrição aparecem misturados com o produto em si.
+    domain_id_esperado = None
+    domain_resp = requests.get(
+        "https://api.mercadolibre.com/sites/MLB/domain_discovery/search",
+        headers={"Authorization": f"Bearer {token}"},
+        params={"q": termo, "limit": 1},
+        timeout=10,
+    )
+    if domain_resp.ok and domain_resp.json():
+        domain_id_esperado = domain_resp.json()[0].get("domain_id")
+
     resp = requests.get(
         "https://api.mercadolibre.com/products/search",
         headers={"Authorization": f"Bearer {token}"},
-        params={"status": "active", "site_id": "MLB", "q": termo, "limit": 10},
+        params={"status": "active", "site_id": "MLB", "q": termo, "limit": 20},
         timeout=10,
     )
     if not resp.ok:
@@ -155,6 +169,12 @@ def buscar_promocoes(categoria: str | None = None, preco_max: float | None = Non
             print(f"[mercadolivre] erro {detalhe_resp.status_code} no detalhe do produto {product_id}: {detalhe_resp.text}")
             continue
         detalhe = detalhe_resp.json()
+
+        # descarta acessórios/produtos de outro domínio (ex: capinha quando
+        # o cliente queria o celular) -- só segue se bater com o domínio
+        # previsto pro termo buscado
+        if domain_id_esperado and detalhe.get("domain_id") != domain_id_esperado:
+            continue
 
         vencedor = detalhe.get("buy_box_winner")
         if not vencedor:
