@@ -122,6 +122,8 @@ def buscar_promocoes(categoria: str | None = None, preco_max: float | None = Non
         params={"q": termo, "limit": 20},
         timeout=10,
     )
+    if not resp.ok:
+        print(f"[mercadolivre] erro {resp.status_code} na busca: {resp.text}")
     resp.raise_for_status()
     resultados = resp.json().get("results", [])
 
