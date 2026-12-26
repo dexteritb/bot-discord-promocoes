@@ -30,12 +30,15 @@ Como conseguir as credenciais (passo a passo também no README):
 import os
 import time
 import requests
+from dotenv import find_dotenv, set_key
 
 APP_ID = os.environ.get("ML_APP_ID")
 CLIENT_SECRET = os.environ.get("ML_CLIENT_SECRET")
 REFRESH_TOKEN = os.environ.get("ML_REFRESH_TOKEN")
 MATT_WORD = os.environ.get("ML_MATT_WORD")
 MATT_TOOL = os.environ.get("ML_MATT_TOOL")
+
+_ENV_PATH = find_dotenv()
 
 _access_token_cache = {"token": None, "expira_em": 0}
 
@@ -61,6 +64,8 @@ def trocar_code_por_tokens(code: str, redirect_uri: str) -> dict:
 
 
 def _obter_access_token() -> str:
+    global REFRESH_TOKEN
+
     agora = time.time()
     if _access_token_cache["token"] and agora < _access_token_cache["expira_em"]:
         return _access_token_cache["token"]
@@ -81,6 +86,18 @@ def _obter_access_token() -> str:
 
     _access_token_cache["token"] = dados["access_token"]
     _access_token_cache["expira_em"] = agora + dados.get("expires_in", 21600) - 60
+
+    # O Mercado Livre roda (rotaciona) o refresh_token a cada uso: o valor
+    # antigo é invalidado e um novo é devolvido na resposta. Precisamos
+    # salvar esse novo valor -- tanto em memória (pra essa mesma execução)
+    # quanto no .env (pra sobreviver a um restart do bot).
+    novo_refresh_token = dados.get("refresh_token")
+    if novo_refresh_token and novo_refresh_token != REFRESH_TOKEN:
+        REFRESH_TOKEN = novo_refresh_token
+        os.environ["ML_REFRESH_TOKEN"] = novo_refresh_token
+        if _ENV_PATH:
+            set_key(_ENV_PATH, "ML_REFRESH_TOKEN", novo_refresh_token)
+
     return dados["access_token"]
 
 
